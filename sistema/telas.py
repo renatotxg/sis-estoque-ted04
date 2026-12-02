@@ -89,18 +89,69 @@ def _painel(usuario, estoque):
 def _inventario(campos, estoque):
     termo = campos.get("termo", "")
     registros = estoque.consultar(termo)
+    hoje = estoque._agora().date().isoformat()
+
+    avisos_validade = {}
+
+    for lote in estoque.alertas()["validade"]:
+        sku = lote["sku"]
+
+        if sku not in avisos_validade:
+            if lote["validade"] < hoje:
+                avisos_validade[sku] = "⚠ Vencido"
+            elif lote["validade"] == hoje:
+                avisos_validade[sku] = "⚠ Vence hoje"
+            else:
+                avisos_validade[sku] = "⚠ Validade próxima"
+
     linhas = []
+
     for item in registros:
-        attrs = " · ".join(f"{ROTULOS.get(k, k)} {v}" for k, v in item["atributos"].items())
+        attrs = " · ".join(
+            f"{ROTULOS.get(k, k)} {v}"
+            for k, v in item["atributos"].items()
+        )
+
         preco = f"R$ {float(item['preco']):.2f}".replace(".", ",")
-        estado = "Inativo" if not item["ativo"] else (
-            "⚠ Reposição" if item["disponivel"] <= item["minimo"] else "✓ Normal")
-        linhas.append([item["sku"], item["nome"], CATEGORIAS[item["categoria"]],
-                       attrs, preco, item["disponivel"], item["transitorio"], item["minimo"], estado])
-    busca = _consulta("consulta", campo("termo", "Nome, SKU, categoria ou variação", termo), "Buscar")
-    return titulo("Consulta de estoque") + busca + (tabela(
-        ["SKU", "Produto", "Categoria", "Variação", "Preço", "Loja", "Em trânsito", "Mínimo", "Situação"],
-        linhas) if linhas else texto("Nenhum produto corresponde à busca."))
+
+        avisos = []
+
+        if item["sku"] in avisos_validade:
+            avisos.append(avisos_validade[item["sku"]])
+
+        if item["disponivel"] <= item["minimo"]:
+            avisos.append("⚠ Reposição")
+
+        if not item["ativo"]:
+            estado = "Inativo"
+        else:
+            estado = " · ".join(avisos) or "✓ Normal"
+
+        linhas.append([
+            item["sku"],
+            item["nome"],
+            CATEGORIAS[item["categoria"]],
+            attrs,
+            preco,
+            item["disponivel"],
+            item["transitorio"],
+            item["minimo"],
+            estado
+        ])
+
+    busca = _consulta(
+        "consulta",
+        campo("termo", "Nome, SKU, categoria ou variação", termo),
+        "Buscar"
+    )
+
+    return titulo("Consulta de estoque") + busca + (
+        tabela(
+            ["SKU", "Produto", "Categoria", "Variação",
+             "Preço", "Loja", "Em trânsito", "Mínimo", "Situação"],
+            linhas
+        ) if linhas else texto("Nenhum produto corresponde à busca.")
+    )
 
 
 def _entrada(campos, estoque):
